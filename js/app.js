@@ -30,6 +30,8 @@
   const state = {
     cards: [],
     snapshots: [],
+    albums: [],
+    albumFilter: 'all',
     trainer: '',
     hide: localStorage.getItem('pv_hide') === '1',
     range: localStorage.getItem('pv_range') || '1M',
@@ -86,6 +88,9 @@
     phone: '<svg viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/></svg>',
     ext: '<svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>',
     refresh: '<svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.6-6.4M21 4v5h-5"/></svg>',
+    album: '<svg viewBox="0 0 24 24"><path d="M4 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M8 8h2M14 8h2M8 12h2M14 12h2M8 16h2M14 16h2"/></svg>',
+    share: '<svg viewBox="0 0 24 24"><path d="M12 15V3M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/></svg>',
+    check: '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
     up: '<svg viewBox="0 0 12 12"><path d="M6 2l4.5 6h-9z"/></svg>',
     down: '<svg viewBox="0 0 12 12"><path d="M6 10L1.5 4h9z"/></svg>',
   };
@@ -554,9 +559,9 @@
 
       <nav class="quick">
         <a href="#/nova"><span class="q-ico q-yellow">${ICON.camera}</span>Escanear</a>
-        <a href="#/colecao"><span class="q-ico q-blue">${ICON.cards}</span>Coleção</a>
+        <a href="#/colecao"><span class="q-ico q-blue">${ICON.cards}</span>Cartas</a>
         <a href="#/analise"><span class="q-ico q-green">${ICON.pie}</span>Análise</a>
-        <a href="#/colecao?sort=profit"><span class="q-ico q-purple">${ICON.trend}</span>Valorização</a>
+        <a href="#/colecoes"><span class="q-ico q-purple">${ICON.album}</span>Coleções</a>
       </nav>
 
       ${state.cards.length === 0 ? emptyState() : `
@@ -639,7 +644,7 @@
     const t = totals();
     return `
       <header class="topbar">
-        <div><h1 class="page-title">Coleção</h1><div class="page-sub">${t.unique} ${t.unique === 1 ? 'carta' : 'cartas'} · <span class="num">${money(t.value)}</span></div></div>
+        <div><h1 class="page-title">Minhas cartas</h1><div class="page-sub">${t.unique} ${t.unique === 1 ? 'carta' : 'cartas'} · <span class="num">${money(t.value)}</span></div></div>
         <a class="icon-btn" href="#/nova" aria-label="Nova carta" style="color:var(--yellow)"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></a>
       </header>
       <label class="search">${ICON.search}<input id="q" type="search" placeholder="Buscar por nome, coleção, número…" value="${esc(state.query)}" autocomplete="off" /></label>
@@ -685,6 +690,287 @@
       $$('[data-filter]').forEach((x) => x.classList.toggle('active', x === b));
       renderGrid();
     });
+  }
+
+  // ---------- Coleções (álbuns) ----------
+  // Cada coleção guarda só a numeração base (1..total oficial); cartas secretas acima do total não contam.
+  const norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+  const albumOwned = (a) => (a.owned || []).filter((n) => n >= 1 && n <= a.total).length;
+  const albumPct = (a) => (a.total ? (albumOwned(a) / a.total) * 100 : 0);
+  const pctLabel = (v) => (v >= 100 ? '100' : v > 0 && v < 0.1 ? '0,1' : pctFmt.format(v)) + '%';
+
+  function ranges(nums) {
+    const out = [];
+    for (let i = 0; i < nums.length; i++) {
+      let j = i;
+      while (j + 1 < nums.length && nums[j + 1] === nums[j] + 1) j++;
+      out.push(j - i >= 2 ? `${nums[i]}–${nums[j]}` : j > i ? `${nums[i]}, ${nums[j]}` : `${nums[i]}`);
+      i = j;
+    }
+    return out.join(', ');
+  }
+
+  async function fetchSets() {
+    const key = 'pv_sets';
+    let cached = null;
+    try { cached = JSON.parse(localStorage.getItem(key) || 'null'); } catch {}
+    if (cached && Date.now() - cached.t < 3 * 864e5) return cached.v;
+    try {
+      const [en, pt] = await Promise.all([getJSON(`${TCGDEX}/en/sets`), getJSON(`${TCGDEX}/pt/sets`).catch(() => [])]);
+      const ptName = Object.fromEntries((Array.isArray(pt) ? pt : []).map((x) => [x.id, x.name]));
+      const v = en.map((x) => ({
+        id: x.id, name: x.name, pt: ptName[x.id] && ptName[x.id] !== x.name ? ptName[x.id] : '',
+        official: x.cardCount?.official || 0, total: x.cardCount?.total || 0,
+      })).reverse(); // mais novas primeiro
+      try { localStorage.setItem(key, JSON.stringify({ t: Date.now(), v })); } catch {}
+      return v;
+    } catch (e) {
+      if (cached) return cached.v;
+      throw e;
+    }
+  }
+
+  // Marca os números de cartas do inventário que pertencem a esta coleção
+  function inventoryNumbers(a) {
+    const nums = new Set();
+    state.cards.forEach((c) => {
+      let n = NaN;
+      if (a.setId && c.apiId) {
+        const i = c.apiId.lastIndexOf('-');
+        if (i > 0 && c.apiId.slice(0, i) === a.setId) n = parseInt(c.apiId.slice(i + 1), 10);
+      }
+      if (isNaN(n) && c.set && norm(c.set) === norm(a.name) && c.number) n = parseInt(String(c.number).split('/')[0], 10);
+      if (n >= 1 && n <= a.total) nums.add(n);
+    });
+    return nums;
+  }
+
+  async function saveAlbum(a) {
+    a.updatedAt = Date.now();
+    await DB.put('albums', a);
+    const i = state.albums.findIndex((x) => x.id === a.id);
+    if (i >= 0) state.albums[i] = a; else state.albums.push(a);
+  }
+
+  async function createAlbum({ name, total, setId = null }) {
+    const now = Date.now();
+    const a = { id: uid(), name: name.trim(), total, setId, owned: [], createdAt: now, updatedAt: now };
+    const inv = inventoryNumbers(a);
+    a.owned = [...inv].sort((x, y) => x - y);
+    await saveAlbum(a);
+    toast(inv.size ? `${a.name} criada · ${inv.size} carta${inv.size > 1 ? 's' : ''} do inventário marcada${inv.size > 1 ? 's' : ''}` : `${a.name} adicionada ✓`);
+    location.hash = '#/colecoes/' + a.id;
+  }
+
+  function viewAlbums() {
+    const list = state.albums;
+    const owned = list.reduce((s, a) => s + albumOwned(a), 0), total = list.reduce((s, a) => s + a.total, 0);
+    const plus = '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>';
+    return `
+      <header class="topbar">
+        <div><h1 class="page-title">Coleções</h1><div class="page-sub">${list.length ? `${list.length} ${list.length === 1 ? 'coleção' : 'coleções'} · ${owned} de ${total} cartas` : 'Seu álbum de cartas'}</div></div>
+        <button class="icon-btn" id="album-add" aria-label="Adicionar coleção" style="color:var(--yellow)">${plus}</button>
+      </header>
+      ${list.length ? `<div class="albums">${list.map((a, i) => {
+        const p = albumPct(a), n = albumOwned(a);
+        return `<a class="album-card panel ${p >= 100 ? 'done' : ''}" href="#/colecoes/${a.id}" style="animation-delay:${Math.min(i, 10) * 40}ms">
+          <div class="ac-top"><div class="ac-name"><strong>${esc(a.name)}</strong><small>${n} de ${a.total} · faltam ${a.total - n}</small></div>
+            <div class="ac-pct num">${p >= 100 ? '🏆 ' : ''}${pctLabel(p)}</div></div>
+          <div class="bar-track"><div class="bar-fill" style="width:${p}%"></div></div>
+        </a>`;
+      }).join('')}</div>` : `
+      <div class="empty">
+        <div class="album-empty">${Array.from({ length: 12 }, (_, i) => `<span class="${[0, 1, 3, 4, 6, 9].includes(i) ? 'on' : ''}">${i + 1}</span>`).join('')}</div>
+        <h3>Monte seu álbum</h3>
+        <p>Adicione as coleções que você está completando e marque cada número que conseguir, como num álbum de figurinhas.</p>
+        <button class="btn btn-primary" id="album-add-empty">${plus.replace('<svg', '<svg style="stroke:currentColor"')} Adicionar coleção</button>
+      </div>`}`;
+  }
+
+  function bindAlbums() {
+    $('#album-add').onclick = openAddAlbum;
+    const e = $('#album-add-empty'); if (e) e.onclick = openAddAlbum;
+  }
+
+  function openAddAlbum() {
+    sheet(`<h3>Adicionar coleção</h3>
+      <p>Busque pelo nome da expansão. Usamos só a numeração oficial, sem as cartas secretas.</p>
+      <label class="search" style="margin-top:0">${ICON.search}<input id="as-q" type="search" placeholder="Ex.: Surging Sparks, 151…" autocomplete="off" enterkeyhint="search" /></label>
+      <div id="as-res" class="set-res"><div class="s-msg"><span class="spinner"></span> Carregando coleções…</div></div>
+      <button class="btn btn-ghost btn-block" id="as-manual" style="margin-top:12px">Criar manualmente</button>`, (el, close) => {
+      const inp = $('#as-q', el), res = $('#as-res', el);
+      let sets = null;
+      $('#as-manual', el).onclick = () => { close(); openAlbumForm({ name: inp.value.trim() }); };
+      const draw = () => {
+        if (!sets) return;
+        const q = norm(inp.value);
+        const have = new Set(state.albums.map((a) => a.setId).filter(Boolean));
+        const list = (q ? sets.filter((x) => norm(x.name).includes(q) || norm(x.pt).includes(q) || norm(x.id) === q) : sets).slice(0, 40);
+        if (!list.length) { res.innerHTML = `<div class="s-msg">Nenhuma coleção encontrada.<br/><small>Tente o nome em inglês ou crie manualmente.</small></div>`; return; }
+        res.innerHTML = list.map((x) => `<button class="set-item" data-id="${esc(x.id)}" ${have.has(x.id) ? 'disabled' : ''}>
+          <span class="si-t"><strong>${esc(x.name)}</strong><small>${esc([x.pt, x.id.toUpperCase()].filter(Boolean).join(' · '))}</small></span>
+          <span class="si-n">${have.has(x.id) ? 'Adicionada' : (x.official ? `${x.official} cartas` : '')}</span></button>`).join('');
+        $$('.set-item:not([disabled])', res).forEach((b) => b.onclick = async () => {
+          const x = sets.find((s) => s.id === b.dataset.id);
+          let official = x.official;
+          if (!official) {
+            try { const full = await getJSON(`${TCGDEX}/en/sets/${encodeURIComponent(x.id)}`); official = full.cardCount?.official || 0; } catch {}
+          }
+          close();
+          if (!official) { openAlbumForm({ name: x.name, setId: x.id, total: x.total || '' }); toast('Confira o total de cartas da numeração'); return; }
+          createAlbum({ name: x.name, total: official, setId: x.id });
+        });
+      };
+      inp.oninput = draw;
+      fetchSets().then((v) => { sets = v; draw(); }).catch(() => {
+        res.innerHTML = `<div class="s-msg">Sem conexão para buscar as coleções.<br/><small>Você pode criar a coleção manualmente.</small></div>`;
+      });
+      setTimeout(() => inp.focus(), 250);
+    });
+  }
+
+  // Formulário manual / edição
+  function openAlbumForm(a = {}) {
+    const editing = !!a.id;
+    sheet(`<h3>${editing ? 'Editar coleção' : 'Nova coleção'}</h3>
+      <div class="field"><label for="af-name">Nome da coleção</label>
+        <input class="input" id="af-name" placeholder="Ex.: Fagulhas Impetuosas" value="${esc(a.name || '')}" /></div>
+      <div class="field"><label for="af-total">Total de cartas (numeração base)</label>
+        <input class="input num" id="af-total" inputmode="numeric" placeholder="Ex.: 191" value="${esc(a.total || '')}" />
+        <div class="hint">É o número depois da barra na carta (ex.: 025/<b>191</b>). Secretas acima disso não contam.</div></div>
+      <button class="btn btn-primary btn-block" id="af-save">${editing ? 'Salvar' : 'Criar coleção'}</button>
+      ${editing ? `<button class="btn btn-danger btn-block" id="af-del" style="margin-top:10px">${ICON.trash} Remover coleção</button>` : ''}`, (el, close) => {
+      setTimeout(() => $(editing ? '#af-total' : (a.name ? '#af-total' : '#af-name'), el).focus(), 250);
+      $('#af-save', el).onclick = async () => {
+        const name = $('#af-name', el).value.trim();
+        const total = parseInt($('#af-total', el).value, 10);
+        if (!name) { toast('Dê um nome para a coleção'); return; }
+        if (!(total >= 1 && total <= 999)) { toast('Informe o total de cartas (1 a 999)'); return; }
+        close();
+        if (!editing) return createAlbum({ name, total, setId: a.setId || null });
+        const lost = (a.owned || []).filter((n) => n > total).length;
+        a.name = name; a.total = total; a.owned = (a.owned || []).filter((n) => n <= total);
+        await saveAlbum(a);
+        toast(lost ? `Salvo · ${lost} marcação${lost > 1 ? 'ões' : ''} acima de ${total} removida${lost > 1 ? 's' : ''}` : 'Coleção atualizada ✓');
+        render(true);
+      };
+      const del = $('#af-del', el);
+      if (del) del.onclick = async () => {
+        close();
+        const ok = await confirmSheet({ title: 'Remover coleção?', text: `${a.name} e suas marcações serão removidas. As cartas do inventário não são afetadas.`, ok: 'Remover', danger: true });
+        if (!ok) return;
+        await DB.del('albums', a.id);
+        state.albums = state.albums.filter((x) => x.id !== a.id);
+        toast('Coleção removida');
+        location.hash = '#/colecoes';
+      };
+    });
+  }
+
+  function albumNotFound() {
+    return `<div class="empty"><h3>Coleção não encontrada</h3><p>Ela pode ter sido removida.</p><a class="btn btn-primary" href="#/colecoes">Ver coleções</a></div>`;
+  }
+
+  function albumProgress(a) {
+    const n = albumOwned(a), p = albumPct(a);
+    return `<div class="ap-top">
+        <div><small>Concluído</small><strong class="num">${pctLabel(p)}</strong></div>
+        <div class="ap-count"><b class="num">${n}</b> de <b class="num">${a.total}</b><small>${n >= a.total ? 'Coleção completa! 🏆' : `faltam ${a.total - n}`}</small></div>
+      </div>
+      <div class="bar-track ap-bar"><div class="bar-fill" style="width:${p}%;animation:none"></div></div>`;
+  }
+
+  function viewAlbum(id) {
+    const a = state.albums.find((x) => x.id === id);
+    if (!a) return albumNotFound();
+    const f = state.albumFilter;
+    const missingInv = [...inventoryNumbers(a)].filter((n) => !(a.owned || []).includes(n)).length;
+    return `
+      <div class="detail-top">
+        <a class="icon-btn" href="#/colecoes" aria-label="Voltar">${ICON.back}</a>
+        <div class="r">
+          <button class="icon-btn" id="al-share" aria-label="Compartilhar lista de faltantes">${ICON.share}</button>
+          <button class="icon-btn" id="al-edit" aria-label="Editar coleção">${ICON.edit}</button>
+        </div>
+      </div>
+      <h1 class="album-title">${esc(a.name)}</h1>
+      ${a.setId ? `<div class="page-sub" style="margin-top:2px">${esc(a.setId.toUpperCase())} · numeração 1–${a.total}</div>` : `<div class="page-sub" style="margin-top:2px">Numeração 1–${a.total}</div>`}
+
+      <section class="panel album-progress ${albumPct(a) >= 100 ? 'done' : ''}" id="al-progress">${albumProgress(a)}</section>
+
+      ${missingInv ? `<button class="auto-search" id="al-inv" style="margin-top:14px">
+        <span class="as-ico">${ICON.cards}</span>
+        <span class="as-t"><strong>Marcar ${missingInv} carta${missingInv > 1 ? 's' : ''} do inventário</strong><small>Você já cadastrou cartas desta coleção</small></span>
+        <span class="chev">›</span></button>` : ''}
+
+      <div class="chips" style="margin-top:16px">
+        <button class="chip ${f === 'all' ? 'active' : ''}" data-af="all">Todas</button>
+        <button class="chip ${f === 'have' ? 'active' : ''}" data-af="have">✓ Tenho</button>
+        <button class="chip ${f === 'miss' ? 'active' : ''}" data-af="miss">Faltam</button>
+      </div>
+      <p class="hint" style="margin:12px 2px 10px">Toque no número para marcar ou desmarcar.</p>
+      <div class="num-grid" id="al-grid"></div>`;
+  }
+
+  function bindAlbum(id) {
+    const a = state.albums.find((x) => x.id === id);
+    if (!a) return;
+    const owned = new Set(a.owned || []);
+    const grid = $('#al-grid');
+    const pad = String(a.total).length;
+    const drawGrid = () => {
+      const f = state.albumFilter;
+      let html = '';
+      for (let n = 1; n <= a.total; n++) {
+        const has = owned.has(n);
+        if ((f === 'have' && !has) || (f === 'miss' && has)) continue;
+        html += `<button class="nc ${has ? 'on' : ''}" data-n="${n}" aria-pressed="${has}">${String(n).padStart(pad, '0')}</button>`;
+      }
+      grid.innerHTML = html || `<div class="empty" style="grid-column:1/-1;padding-top:10px"><p>${f === 'have' ? 'Nenhuma carta marcada ainda.' : 'Nada faltando — coleção completa! 🏆'}</p></div>`;
+    };
+    const persist = async () => {
+      const before = albumPct(a);
+      a.owned = [...owned].sort((x, y) => x - y);
+      $('#al-progress').innerHTML = albumProgress(a);
+      $('#al-progress').classList.toggle('done', albumPct(a) >= 100);
+      if (before < 100 && albumPct(a) >= 100) { burst(); toast(`${a.name} completa! 🏆`); }
+      await saveAlbum(a);
+    };
+    drawGrid();
+    grid.onclick = (e) => {
+      const b = e.target.closest('.nc'); if (!b) return;
+      const n = +b.dataset.n;
+      if (owned.has(n)) owned.delete(n); else owned.add(n);
+      b.classList.toggle('on', owned.has(n));
+      b.setAttribute('aria-pressed', owned.has(n));
+      if (owned.has(n)) { b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); }
+      persist();
+    };
+    $$('[data-af]').forEach((b) => b.onclick = () => {
+      state.albumFilter = b.dataset.af;
+      $$('[data-af]').forEach((x) => x.classList.toggle('active', x === b));
+      drawGrid();
+    });
+    $('#al-edit').onclick = () => openAlbumForm(a);
+    const inv = $('#al-inv');
+    if (inv) inv.onclick = async () => {
+      const add = [...inventoryNumbers(a)].filter((n) => !owned.has(n));
+      add.forEach((n) => owned.add(n));
+      await persist();
+      toast(`${add.length} carta${add.length > 1 ? 's' : ''} marcada${add.length > 1 ? 's' : ''} ✓`);
+      render(true);
+    };
+    $('#al-share').onclick = async () => {
+      const miss = [];
+      for (let n = 1; n <= a.total; n++) if (!owned.has(n)) miss.push(n);
+      if (!miss.length) { toast('Nada faltando — coleção completa! 🏆'); return; }
+      const text = `${a.name} — faltam ${miss.length} de ${a.total}:\n${ranges(miss)}`;
+      if (navigator.share) {
+        try { await navigator.share({ title: `Faltantes · ${a.name}`, text }); return; } catch (e) { if (e.name === 'AbortError') return; }
+      }
+      try { await navigator.clipboard.writeText(text); toast('Lista de faltantes copiada ✓'); }
+      catch { sheet(`<h3>Faltantes</h3><p style="white-space:pre-wrap;user-select:text">${esc(text)}</p><button class="btn btn-ghost btn-block" data-close>Fechar</button>`, (el, close) => { $('[data-close]', el).onclick = close; }); }
+    };
   }
 
   // ---------- Cadastro / edição ----------
@@ -1117,10 +1403,10 @@
         <div class="section-head"><h2>Dados</h2></div>
         <div class="menu">
           <button id="refresh-all">${mi('rgba(255,203,5,.15)', '#FFCB05', ICON.refresh)}<span class="mt">Atualizar todos os preços<small>${state.cards.filter((c) => c.apiId).length} cartas vinculadas à busca automática</small></span><span class="chev">›</span></button>
-          <button id="export">${mi('rgba(61,125,255,.15)', '#7CA6FF', ICON.download)}<span class="mt">Exportar backup<small>Salva coleção e fotos em um arquivo .json</small></span><span class="chev">›</span></button>
+          <button id="export">${mi('rgba(61,125,255,.15)', '#7CA6FF', ICON.download)}<span class="mt">Exportar backup<small>Salva cartas, fotos e coleções em um arquivo .json</small></span><span class="chev">›</span></button>
           <button id="import">${mi('rgba(46,230,166,.15)', '#2EE6A6', ICON.upload)}<span class="mt">Importar backup<small>Restaura a partir de um arquivo .json</small></span><span class="chev">›</span></button>
           <button id="demo">${mi('rgba(255,203,5,.15)', '#FFCB05', ICON.spark)}<span class="mt">Adicionar cartas de exemplo<small>Para conhecer o app</small></span><span class="chev">›</span></button>
-          <button id="wipe">${mi('rgba(255,77,106,.15)', '#FF4D6A', ICON.trash)}<span class="mt" style="color:var(--red)">Apagar tudo<small>Remove todas as cartas e o histórico</small></span><span class="chev">›</span></button>
+          <button id="wipe">${mi('rgba(255,77,106,.15)', '#FF4D6A', ICON.trash)}<span class="mt" style="color:var(--red)">Apagar tudo<small>Remove cartas, coleções e o histórico</small></span><span class="chev">›</span></button>
         </div>
       </section>
 
@@ -1141,10 +1427,10 @@
     $('#import').onclick = () => { const i = $('#file-import'); i.value = ''; i.click(); };
     $('#demo').onclick = loadDemo;
     $('#wipe').onclick = async () => {
-      const ok = await confirmSheet({ title: 'Apagar tudo?', text: 'Todas as cartas, fotos e o histórico de patrimônio serão apagados deste aparelho. Exporte um backup antes, se quiser.', ok: 'Apagar tudo', danger: true });
+      const ok = await confirmSheet({ title: 'Apagar tudo?', text: 'Todas as cartas, fotos, coleções e o histórico de patrimônio serão apagados deste aparelho. Exporte um backup antes, se quiser.', ok: 'Apagar tudo', danger: true });
       if (!ok) return;
-      await DB.clear('cards'); await DB.clear('snapshots');
-      state.cards = []; state.snapshots = [];
+      await DB.clear('cards'); await DB.clear('snapshots'); await DB.clear('albums');
+      state.cards = []; state.snapshots = []; state.albums = [];
       toast('Coleção apagada'); location.hash = '#/';
     };
     $('#install').onclick = () => {
@@ -1160,7 +1446,7 @@
   }
 
   async function exportData() {
-    const data = { app: 'pokevalue', version: 1, exportedAt: new Date().toISOString(), trainer: state.trainer, cards: state.cards, snapshots: state.snapshots };
+    const data = { app: 'pokevalue', version: 1, exportedAt: new Date().toISOString(), trainer: state.trainer, cards: state.cards, snapshots: state.snapshots, albums: state.albums };
     const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
     const name = `pokevalue-backup-${dayKey()}.json`;
     const file = new File([blob], name, { type: 'application/json' });
@@ -1177,10 +1463,11 @@
     try {
       const data = JSON.parse(await file.text());
       if (!Array.isArray(data.cards)) throw new Error('formato');
-      const ok = await confirmSheet({ title: 'Importar backup?', text: `${data.cards.length} cartas serão adicionadas/atualizadas na sua coleção.`, ok: 'Importar' });
+      const ok = await confirmSheet({ title: 'Importar backup?', text: `${data.cards.length} cartas${Array.isArray(data.albums) && data.albums.length ? ` e ${data.albums.length} coleç${data.albums.length > 1 ? 'ões' : 'ão'}` : ''} serão adicionadas/atualizadas.`, ok: 'Importar' });
       if (!ok) return;
       await DB.putMany('cards', data.cards);
       if (Array.isArray(data.snapshots)) await DB.putMany('snapshots', data.snapshots);
+      if (Array.isArray(data.albums)) await DB.putMany('albums', data.albums);
       if (data.trainer && !state.trainer) { state.trainer = data.trainer; await DB.setMeta('trainer', data.trainer); }
       await loadAll();
       await recordSnapshot();
@@ -1266,6 +1553,9 @@
       case 'editar': html = viewForm(r.id); bind = () => bindForm(r.id); tab = null; break;
       case 'carta': html = viewDetail(r.id); bind = () => bindDetail(r.id); tab = 'collection'; break;
       case 'analise': html = viewInsights(); bind = () => { const d = $('#load-demo'); if (d) d.onclick = loadDemo; }; tab = 'insights'; break;
+      case 'colecoes':
+        if (r.id) { html = viewAlbum(r.id); bind = () => bindAlbum(r.id); } else { html = viewAlbums(); bind = bindAlbums; }
+        tab = 'albums'; break;
       case 'ajustes': html = viewSettings(); bind = bindSettings; tab = 'settings'; break;
       default: html = viewHome(); bind = bindHome; tab = 'home';
     }
@@ -1289,6 +1579,7 @@
     state.cards = await DB.all('cards');
     state.snapshots = (await DB.all('snapshots')).sort((a, b) => a.date.localeCompare(b.date));
     state.trainer = await DB.getMeta('trainer', '');
+    try { state.albums = (await DB.all('albums')).sort((a, b) => a.createdAt - b.createdAt); } catch (e) { console.error(e); state.albums = []; }
   }
 
   async function init() {

@@ -1,5 +1,5 @@
 /* PokéValue — service worker (funciona offline) */
-const CACHE = 'pokevalue-v2';
+const CACHE = 'pokevalue-v3';
 const SHELL = [
   './',
   './index.html',

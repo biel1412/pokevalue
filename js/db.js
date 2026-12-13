@@ -1,7 +1,7 @@
 /* PokéValue — camada de armazenamento local (IndexedDB) */
 const DB = (() => {
   const NAME = 'pokevalue';
-  const VERSION = 1;
+  const VERSION = 2;
   let dbPromise;
 
   function open() {
@@ -13,6 +13,7 @@ const DB = (() => {
         if (!db.objectStoreNames.contains('cards')) db.createObjectStore('cards', { keyPath: 'id' });
         if (!db.objectStoreNames.contains('snapshots')) db.createObjectStore('snapshots', { keyPath: 'date' });
         if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta', { keyPath: 'key' });
+        if (!db.objectStoreNames.contains('albums')) db.createObjectStore('albums', { keyPath: 'id' });
       };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);

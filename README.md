@@ -11,8 +11,9 @@ Sua carteira de cartas Pokémon TCG, no celular. Tire uma foto da carta, cadastr
 - **Busca automática**: digite o nome (ex.: `charizard ex 125`), escolha a carta e o app preenche coleção, número, tipo, raridade, imagem oficial e **preço de mercado convertido para R$** (TCGplayer em US$ e Cardmarket em €, com cotação do dia). Dados da [TCGdex](https://tcgdex.dev), câmbio da [Frankfurter](https://frankfurter.dev)
 - **Atualizar todos os preços** com um toque (tela inicial ou Perfil) para as cartas vinculadas à busca
 - **Pesquisa manual**: atalhos para Liga Pokémon, TCGplayer e Cardmarket
-- **Inventário**: grade com busca, filtros por tipo e favoritas, ordenação por valor, valorização, data ou nome
+- **Cartas (inventário)**: grade com busca, filtros por tipo e favoritas, ordenação por valor, valorização, data ou nome
 - **Detalhe da carta**: efeito 3D/holo ao tocar, histórico de preço, lucro/prejuízo, atualização rápida do valor
+- **Coleções**: monte seu álbum só com as expansões que está completando — busque a coleção (ou crie manualmente), marque os números que já tem e acompanhe a porcentagem concluída. Conta só a numeração oficial (ex.: 1–191), sem as secretas. Filtros Tenho/Faltam, lista de faltantes para compartilhar e marcação automática das cartas já cadastradas no inventário
 - **Análise**: distribuição por tipo, raridade e coleção, maiores altas e cartas em queda
 - **Modo privacidade**: botão de olho esconde todos os valores
 - **Backup**: exportar/importar tudo (inclusive fotos) em `.json`

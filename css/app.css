@@ -523,3 +523,51 @@ select.input option { background: var(--surface-solid); }
 @media (min-width: 521px) {
   body { background: radial-gradient(circle at 50% 0%, #141A38, var(--bg) 60%); }
 }
+
+/* ---------- coleções (álbuns) ---------- */
+.albums { display: flex; flex-direction: column; gap: 12px; margin-top: 18px; }
+.album-card { display: block; padding: 16px; animation: tileIn .4s both cubic-bezier(.2,.8,.2,1); transition: transform .15s; }
+.album-card:active { transform: scale(.98); }
+.album-card .ac-top { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.album-card .ac-name { min-width: 0; }
+.album-card .ac-name strong { display: block; font-size: 17px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.album-card .ac-name small { display: block; color: var(--muted); font-size: 13px; margin-top: 2px; }
+.album-card .ac-pct { font-size: 22px; font-weight: 800; color: var(--yellow); flex: none; letter-spacing: -0.02em; }
+.album-card .bar-fill, .album-progress .bar-fill { background: linear-gradient(90deg, var(--yellow), #FF9F1C); }
+.album-card.done .bar-fill, .album-progress.done .bar-fill { background: linear-gradient(90deg, var(--green), #1CC8B0); }
+.album-card.done .ac-pct { color: var(--green); }
+
+.album-empty { display: grid; grid-template-columns: repeat(4, 34px); gap: 6px; justify-content: center; margin: 0 auto 20px; }
+.album-empty span { height: 34px; border-radius: 9px; display: grid; place-items: center; font-size: 13px; font-weight: 700; background: var(--surface); border: 1px dashed rgba(255,255,255,.18); color: var(--faint); }
+.album-empty span.on { background: linear-gradient(145deg, var(--yellow), #FFB000); border: 0; color: #1A1400; }
+
+.album-title { font-size: 26px; font-weight: 800; letter-spacing: -0.03em; margin: 6px 0 0; line-height: 1.15; }
+.album-progress { margin-top: 16px; padding: 18px 16px 16px; }
+.album-progress .ap-top { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.album-progress .ap-top small { display: block; color: var(--muted); font-size: 13px; }
+.album-progress .ap-top strong { display: block; font-size: 38px; font-weight: 800; letter-spacing: -0.03em; line-height: 1.05; color: var(--yellow); }
+.album-progress.done .ap-top strong { color: var(--green); }
+.album-progress .ap-count { text-align: right; font-size: 15px; color: var(--muted); }
+.album-progress .ap-count b { color: var(--text); font-size: 17px; }
+.album-progress .ap-bar { height: 12px; }
+.album-progress .bar-fill { transition: width .35s cubic-bezier(.2,.8,.2,1); }
+
+.num-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(50px, 1fr)); gap: 7px; }
+.nc {
+  height: 46px; border-radius: 12px; font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums;
+  background: var(--surface); border: 1px dashed rgba(255,255,255,.16); color: var(--muted);
+  transition: background .15s, color .15s, transform .12s; -webkit-tap-highlight-color: transparent;
+}
+.nc:active { transform: scale(.9); }
+.nc.on { background: linear-gradient(145deg, var(--yellow), #FFB000); border: 1px solid transparent; color: #1A1400; box-shadow: 0 6px 14px -8px rgba(255, 190, 0, .8); }
+.nc.pop { animation: ncPop .3s cubic-bezier(.2,.8,.2,1.4); }
+@keyframes ncPop { 0% { transform: scale(.8); } 60% { transform: scale(1.12); } 100% { transform: scale(1); } }
+
+.set-res { margin-top: 12px; min-height: 120px; max-height: 46vh; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+.set-item { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 12px 14px; border-radius: 14px; background: var(--surface); border: 1px solid var(--border); }
+.set-item:active { transform: scale(.98); }
+.set-item[disabled] { opacity: .45; }
+.set-item .si-t { flex: 1; min-width: 0; }
+.set-item .si-t strong { display: block; font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.set-item .si-t small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.set-item .si-n { flex: none; color: var(--yellow); font-size: 13px; font-weight: 700; }
